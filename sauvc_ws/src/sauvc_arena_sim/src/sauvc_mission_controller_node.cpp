@@ -25,6 +25,7 @@ enum class MissionState {
   STEP2_AVOID_ORANGE_FLARE,
   STEP2_PASS_GATE,
   STEP3_PICK_BALL_FLARE_1,   // Flare 1: Blue Flare at (11.5m, 2.2m)
+  STEP4_NAV_CORRIDOR_1,     // Collision-free corridor clearance around Red Flare (14.0m, 3.5m)
   STEP4_DROP_BALL_DRUM_1,   // Drum 1: Blue Drum at (23.0m, 4.5m)
   STEP5_PICK_BALL_FLARE_2,   // Flare 2: Red Flare at (14.0m, 3.5m)
   STEP6_DROP_BALL_DRUM_2,   // Drum 2: Red Pinger Drum at (23.0m, 1.5m)
@@ -205,26 +206,49 @@ private:
     t.transform.rotation.w = q.w();
     tf_broadcaster_->sendTransform(t);
 
+    // Direct 6-DoF Entity State Update for AUV to Gazebo (fire-and-forget async)
+    if (set_state_client_->service_is_ready()) {
+      auto req = std::make_shared<gazebo_msgs::srv::SetEntityState::Request>();
+      req->state.name = "sauvc_auv";
+      req->state.reference_frame = "world";
+      req->state.pose.position.x = x_;
+      req->state.pose.position.y = y_;
+      req->state.pose.position.z = z_;
+      req->state.pose.orientation.x = q.x();
+      req->state.pose.orientation.y = q.y();
+      req->state.pose.orientation.z = q.z();
+      req->state.pose.orientation.w = q.w();
+      req->state.twist.linear.x = dx_world;
+      req->state.twist.linear.y = dy_world;
+      req->state.twist.linear.z = dz_world;
+      req->state.twist.angular.z = wz_;
+      set_state_client_->async_send_request(req);
+    }
+
     // Dynamic TF and Gazebo entity state update for the 3 arena flare balls
+    // Only sends service requests to Gazebo when ball is picked or dropped to prevent bus overload
     auto updateBallPose = [&](const std::string& model_name, bool is_picked, bool is_dropped,
-                              double drop_start_time, double flare_x, double flare_y,
+                              double flare_x, double flare_y,
                               double drum_x, double drum_y) 
     {
-      (void)drop_start_time;
       double bx, by, bz;
+      double b_vx = 0.0, b_vy = 0.0, b_vz = 0.0;
 
       if (!is_picked) {
-        // Resting on top of the flare pole
+        // Resting stationary on top of the flare pole
         bx = flare_x;
         by = flare_y;
         bz = 0.84;
       } else if (!is_dropped) {
-        // Gripped tightly in robot claws: transforms 1-to-1 with vehicle motion in world frame
+        // Rigidly clamped inside robot claws (smooth kinematics synced with AUV velocity)
         tf2::Vector3 local_claw(0.44, 0.0, -0.05);
         tf2::Vector3 world_claw = tf2::Vector3(x_, y_, z_) + (R * local_claw);
         bx = world_claw.x();
         by = world_claw.y();
         bz = world_claw.z();
+        b_vx = dx_world;
+        b_vy = dy_world;
+        b_vz = dz_world;
       } else {
         // Released above drum: ball floats gently at target drum hover height
         bx = drum_x;
@@ -243,8 +267,8 @@ private:
       tb.transform.translation.z = bz;
       tf_broadcaster_->sendTransform(tb);
 
-      // 2. Update Gazebo physical entity pose so the ball moves visually in Gazebo
-      if (set_state_client_->service_is_ready()) {
+      // 2. Update Gazebo entity state with matching twist for ultra-smooth rendering
+      if (is_picked && set_state_client_->service_is_ready()) {
         auto ball_req = std::make_shared<gazebo_msgs::srv::SetEntityState::Request>();
         ball_req->state.name = model_name;
         ball_req->state.reference_frame = "world";
@@ -252,13 +276,16 @@ private:
         ball_req->state.pose.position.y = by;
         ball_req->state.pose.position.z = bz;
         ball_req->state.pose.orientation.w = 1.0;
+        ball_req->state.twist.linear.x = b_vx;
+        ball_req->state.twist.linear.y = b_vy;
+        ball_req->state.twist.linear.z = b_vz;
         set_state_client_->async_send_request(ball_req);
       }
     };
 
-    updateBallPose("flare_blue_ball", ball1_picked_, ball1_dropped_, ball1_drop_start_time_, 11.5, 2.2, 23.0, 4.5);
-    updateBallPose("flare_red_ball", ball2_picked_, ball2_dropped_, ball2_drop_start_time_, 14.0, 3.5, 23.0, 1.5);
-    updateBallPose("flare_yellow_ball", ball3_picked_, ball3_dropped_, ball3_drop_start_time_, 13.0, -3.5, 23.0, -1.5);
+    updateBallPose("flare_blue_ball", ball1_picked_, ball1_dropped_, 11.5, 2.2, 23.0, 4.5);
+    updateBallPose("flare_red_ball", ball2_picked_, ball2_dropped_, 14.0, 3.5, 23.0, 1.5);
+    updateBallPose("flare_yellow_ball", ball3_picked_, ball3_dropped_, 13.0, -3.5, 23.0, -1.5);
 
     // 4. Determine Gripper Clamping State
     // Gripper is closed (angle = -0.32 rad left, +0.32 rad right) when clamping a ball
@@ -287,25 +314,6 @@ private:
       twist.angular.y = wy_;
       twist.angular.z = wz_;
       cmd_pub_->publish(twist);
-    }
-
-    // Direct 6-DoF Entity State Update to Gazebo via SetEntityState service (fire-and-forget async)
-    if (set_state_client_->service_is_ready()) {
-      auto req = std::make_shared<gazebo_msgs::srv::SetEntityState::Request>();
-      req->state.name = "sauvc_auv";
-      req->state.reference_frame = "world";
-      req->state.pose.position.x = x_;
-      req->state.pose.position.y = y_;
-      req->state.pose.position.z = z_;
-      req->state.pose.orientation.x = q.x();
-      req->state.pose.orientation.y = q.y();
-      req->state.pose.orientation.z = q.z();
-      req->state.pose.orientation.w = q.w();
-      req->state.twist.linear.x = dx_world;
-      req->state.twist.linear.y = dy_world;
-      req->state.twist.linear.z = dz_world;
-      req->state.twist.angular.z = wz_;
-      set_state_client_->async_send_request(req);
     }
 
     // 5. Publish dynamic 3D elements (scoreboard, labels)
@@ -399,13 +407,24 @@ private:
           if (state_timer_ > 0.4) {
             ball1_picked_ = true;
             score_ += 20;
-            current_state_ = MissionState::STEP4_DROP_BALL_DRUM_1;
+            current_state_ = MissionState::STEP4_NAV_CORRIDOR_1;
             state_timer_ = 0.0;
           }
         }
         break;
 
-      // 4) Drop it in any drum (Drum 1: BLUE DRUM at 23.0m, 4.5m)
+      // 4a) Collision Avoidance Corridor: Steer safely clear of Red Flare (14.0m, 3.5m)
+      case MissionState::STEP4_NAV_CORRIDOR_1:
+        status_text_ = "4) Corridor Navigation: Bypassing Red Flare to prevent collision";
+        // Navigate via clear lane at y=1.2m and depth 0.65m before banking up to Blue Drum
+        navigateTo(15.5, 1.2, 0.65, 0.0, 1.0);
+        if (x_ >= 15.0) {
+          current_state_ = MissionState::STEP4_DROP_BALL_DRUM_1;
+          state_timer_ = 0.0;
+        }
+        break;
+
+      // 4b) Drop it in any drum (Drum 1: BLUE DRUM at 23.0m, 4.5m)
       case MissionState::STEP4_DROP_BALL_DRUM_1:
         status_text_ = "4) Fast Transport Ball 1 -> Hovering over BLUE DRUM (23.0m, 4.5m)";
         navigateTo(22.60, 4.5, 0.75, 0.0, 1.05);

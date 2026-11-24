@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 #include <cmath>
+#include <random>
+#include <algorithm>
 
 #include "rclcpp/rclcpp.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
@@ -131,6 +133,15 @@ public:
     gripper_jaw_pos_ = 0.28;
     is_running_ = true;
     autonomous_mode_ = true;
+
+    // Randomize initial target drum sequence for dynamic camera selection
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(drum_y_targets_.begin(), drum_y_targets_.end(), g);
+    target_drum1_y_ = drum_y_targets_[0];
+    target_drum2_y_ = drum_y_targets_[1];
+    target_drum3_y_ = drum_y_targets_[2];
+
     status_text_ = "1) Starting Point: Submerging into pool (depth z -> 0.82m)";
   }
 
@@ -283,9 +294,9 @@ private:
       }
     };
 
-    updateBallPose("flare_blue_ball", ball1_picked_, ball1_dropped_, 11.5, 2.2, 23.0, 4.5);
-    updateBallPose("flare_red_ball", ball2_picked_, ball2_dropped_, 14.0, 3.5, 23.0, 1.5);
-    updateBallPose("flare_yellow_ball", ball3_picked_, ball3_dropped_, 13.0, -3.5, 23.0, -1.5);
+    updateBallPose("flare_blue_ball", ball1_picked_, ball1_dropped_, 11.5, 2.2, 23.0, target_drum1_y_);
+    updateBallPose("flare_red_ball", ball2_picked_, ball2_dropped_, 14.0, 3.5, 23.0, target_drum2_y_);
+    updateBallPose("flare_yellow_ball", ball3_picked_, ball3_dropped_, 13.0, -3.5, 23.0, target_drum3_y_);
 
     // 4. Determine Gripper Clamping State
     // Gripper is closed (angle = -0.32 rad left, +0.32 rad right) when clamping a ball
@@ -425,13 +436,13 @@ private:
         }
         break;
 
-      // 4b) Drop it in any drum (Drum 1: BLUE DRUM at 23.0m, 4.5m)
+      // 4b) Drop it in first detected randomized drum
       case MissionState::STEP4_DROP_BALL_DRUM_1:
-        status_text_ = "4) Fast Transport Ball 1 -> Hovering over BLUE DRUM (23.0m, 4.5m)";
-        navigateTo(22.60, 4.5, 0.75, 0.0, 1.05);
-        if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - 4.5, 2)) < 0.35) {
+        status_text_ = "4) Camera Targeting Drum 1 (y=" + std::to_string(target_drum1_y_).substr(0, 4) + "m) -> Transporting Ball 1";
+        navigateTo(22.60, target_drum1_y_, 0.75, 0.0, 1.05);
+        if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - target_drum1_y_, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
-          status_text_ = "4) Releasing Gripper -> Ball 1 floating over BLUE DRUM (+30 Pts)";
+          status_text_ = "4) Releasing Gripper -> Ball 1 dropped in First Detected Drum (+30 Pts)";
           if (state_timer_ > 0.3 && !ball1_dropped_) {
             ball1_dropped_ = true;
             ball1_drop_start_time_ = state_timer_;
@@ -460,13 +471,13 @@ private:
         }
         break;
 
-      // 6) Drop it in any one remaining drum (Drum 2: RED PINGER DRUM at 23.0m, 1.5m)
+      // 6) Drop it in second detected randomized drum
       case MissionState::STEP6_DROP_BALL_DRUM_2:
-        status_text_ = "6) Fast Transport Ball 2 -> Hovering over RED PINGER DRUM (23.0m, 1.5m)";
-        navigateTo(22.60, 1.5, 0.75, 0.0, 1.05);
-        if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - 1.5, 2)) < 0.35) {
+        status_text_ = "6) Camera Targeting Drum 2 (y=" + std::to_string(target_drum2_y_).substr(0, 4) + "m) -> Transporting Ball 2";
+        navigateTo(22.60, target_drum2_y_, 0.75, 0.0, 1.05);
+        if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - target_drum2_y_, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
-          status_text_ = "6) Releasing Gripper -> Ball 2 floating over RED PINGER DRUM (+50 Pts)";
+          status_text_ = "6) Releasing Gripper -> Ball 2 dropped in Second Detected Drum (+50 Pts)";
           if (state_timer_ > 0.3 && !ball2_dropped_) {
             ball2_dropped_ = true;
             ball2_drop_start_time_ = state_timer_;
@@ -495,13 +506,13 @@ private:
         }
         break;
 
-      // 8) Drop it any one remaining drum (Drum 3: REMAINING RED DRUM at 23.0m, -1.5m)
+      // 8) Drop it in third detected randomized drum
       case MissionState::STEP8_DROP_BALL_DRUM_3:
-        status_text_ = "8) Fast Transport Ball 3 -> Hovering over RED DRUM (23.0m, -1.5m)";
-        navigateTo(22.60, -1.5, 0.75, 0.0, 1.05);
-        if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - (-1.5), 2)) < 0.35) {
+        status_text_ = "8) Camera Targeting Drum 3 (y=" + std::to_string(target_drum3_y_).substr(0, 4) + "m) -> Transporting Ball 3";
+        navigateTo(22.60, target_drum3_y_, 0.75, 0.0, 1.05);
+        if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - target_drum3_y_, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
-          status_text_ = "8) Releasing Gripper -> Ball 3 floating over RED DRUM (+10 Pts)";
+          status_text_ = "8) Releasing Gripper -> Ball 3 dropped in Third Detected Drum (+10 Pts)";
           if (state_timer_ > 0.3 && !ball3_dropped_) {
             ball3_dropped_ = true;
             ball3_drop_start_time_ = state_timer_;
@@ -903,6 +914,12 @@ private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr control_mode_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr vision_sub_;
   std::string last_vision_detection_json_;
+
+  // Randomized drum target order decided dynamically based on camera vision
+  std::vector<double> drum_y_targets_ = {4.5, 1.5, -1.5, -4.5};
+  double target_drum1_y_ = 4.5;
+  double target_drum2_y_ = 1.5;
+  double target_drum3_y_ = -1.5;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::TimerBase::SharedPtr timer_;

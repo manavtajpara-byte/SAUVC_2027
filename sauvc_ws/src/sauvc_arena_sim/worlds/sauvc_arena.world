@@ -168,9 +168,10 @@
       </link>
     </model>
     <model name="flare_blue_ball">
-      <static>true</static>
+      <static>false</static>
       <pose>11.5 2.2 0.84 0 0 0</pose>
       <link name="link">
+        <gravity>false</gravity>
         <collision name="col"><geometry><sphere><radius>0.06</radius></sphere></geometry></collision>
         <visual name="vis">
           <geometry><sphere><radius>0.06</radius></sphere></geometry>
@@ -192,9 +193,10 @@
       </link>
     </model>
     <model name="flare_red_ball">
-      <static>true</static>
+      <static>false</static>
       <pose>14.0 3.5 0.84 0 0 0</pose>
       <link name="link">
+        <gravity>false</gravity>
         <collision name="col"><geometry><sphere><radius>0.06</radius></sphere></geometry></collision>
         <visual name="vis">
           <geometry><sphere><radius>0.06</radius></sphere></geometry>
@@ -216,9 +218,10 @@
       </link>
     </model>
     <model name="flare_yellow_ball">
-      <static>true</static>
+      <static>false</static>
       <pose>13.0 -3.5 0.84 0 0 0</pose>
       <link name="link">
+        <gravity>false</gravity>
         <collision name="col"><geometry><sphere><radius>0.06</radius></sphere></geometry></collision>
         <visual name="vis">
           <geometry><sphere><radius>0.06</radius></sphere></geometry>

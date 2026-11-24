@@ -401,8 +401,9 @@ private:
       // 3) Pick a ball from anyone flare (Flare 1: BLUE FLARE at 11.5m, 2.2m)
       case MissionState::STEP3_PICK_BALL_FLARE_1:
         status_text_ = "3) Approaching BLUE FLARE (11.5m, 2.2m) -> Gripper locking onto Ball 1";
-        navigateTo(11.95, 2.2, 0.82, 3.14159, 0.95);
-        if (std::sqrt(std::pow(x_ - 11.95, 2) + std::pow(y_ - 2.2, 2)) < 0.35) {
+        // Approach from behind with heading facing towards the gate/drum (yaw = 0.0 rad)
+        navigateTo(11.06, 2.2, 0.84, 0.0, 0.85);
+        if (std::sqrt(std::pow(x_ - 11.06, 2) + std::pow(y_ - 2.2, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
           if (state_timer_ > 0.4) {
             ball1_picked_ = true;
@@ -416,9 +417,9 @@ private:
       // 4a) Collision Avoidance Corridor: Steer safely clear of Red Flare (14.0m, 3.5m)
       case MissionState::STEP4_NAV_CORRIDOR_1:
         status_text_ = "4) Corridor Navigation: Bypassing Red Flare to prevent collision";
-        // Navigate via clear lane at y=1.2m and depth 0.65m before banking up to Blue Drum
-        navigateTo(15.5, 1.2, 0.65, 0.0, 1.0);
-        if (x_ >= 15.0) {
+        // Navigate via clear lane south of Red Flare (y=1.0m, depth=0.75m)
+        navigateTo(16.0, 1.0, 0.75, 0.0, 1.0);
+        if (x_ >= 15.5) {
           current_state_ = MissionState::STEP4_DROP_BALL_DRUM_1;
           state_timer_ = 0.0;
         }
@@ -446,8 +447,9 @@ private:
       // 5) Pick second ball from remaining flare (Flare 2: RED FLARE at 14.0m, 3.5m)
       case MissionState::STEP5_PICK_BALL_FLARE_2:
         status_text_ = "5) Approaching RED FLARE (14.0m, 3.5m) -> Gripper locking onto Ball 2";
-        navigateTo(14.45, 3.5, 0.82, 3.14159, 1.0);
-        if (std::sqrt(std::pow(x_ - 14.45, 2) + std::pow(y_ - 3.5, 2)) < 0.35) {
+        // Approach heading forward towards Red Flare (yaw = 0.0 rad)
+        navigateTo(13.56, 3.5, 0.84, 0.0, 0.95);
+        if (std::sqrt(std::pow(x_ - 13.56, 2) + std::pow(y_ - 3.5, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
           if (state_timer_ > 0.4) {
             ball2_picked_ = true;
@@ -480,8 +482,9 @@ private:
       // 7) Pick last ball from flare (Flare 3: YELLOW FLARE at 13.0m, -3.5m)
       case MissionState::STEP7_PICK_BALL_FLARE_3:
         status_text_ = "7) Approaching YELLOW FLARE (13.0m, -3.5m) -> Gripper locking onto Ball 3";
-        navigateTo(13.45, -3.5, 0.82, 3.14159, 1.0);
-        if (std::sqrt(std::pow(x_ - 13.45, 2) + std::pow(y_ - (-3.5), 2)) < 0.35) {
+        // Approach heading forward towards Yellow Flare (yaw = 0.0 rad)
+        navigateTo(12.56, -3.5, 0.84, 0.0, 0.95);
+        if (std::sqrt(std::pow(x_ - 12.56, 2) + std::pow(y_ - (-3.5), 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
           if (state_timer_ > 0.4) {
             ball3_picked_ = true;

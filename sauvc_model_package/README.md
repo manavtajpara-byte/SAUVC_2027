@@ -1,41 +1,53 @@
-# SAUVC 2027 YOLOv8 Detection Model
+# SAUVC 2027 YOLOv8 Detection Model Package
 
-## Files in this package:
-- `best.pt`: Trained YOLOv8 model weights (6.2 MB)
-- `test_model.py`: Ready-to-run Python test script
+This package contains everything needed to test and run our trained underwater vision model for **SAUVC 2027**.
 
-## Classes detected:
-0: blue_tub
-1: flare
-2: gate
-3: golf
-4: pole
-5: red_tub
-6: tubs
+## 📦 What's Included:
+- `best.pt`: Trained YOLOv8 nano model weights (~6.2 MB)
+- `test_model.py`: Automatic test script for images, videos, and live cameras
+- `samples/`: Bundled underwater test images (gate, flare, tubs, golf ball)
+
+## 🏷️ Detected Competition Classes:
+| Class ID | Name | Description |
+|---|---|---|
+| `0` | **blue_tub** | Blue target bucket / bin |
+| `1` | **flare** | Orange / red obstacle flare marker |
+| `2` | **gate** | Qualification gate frame |
+| `3` | **golf** | Golf ball target |
+| `4` | **pole** | Underwater vertical navigation pole |
+| `5` | **red_tub** | Red target bucket / bin |
+| `6` | **tubs** | Tub clusters / drop zone area |
 
 ---
 
-## How to Test:
+## 🚀 How to Test (Step-by-Step):
 
-### 1. Install ultralytics
+### 1. Install YOLO (`ultralytics`)
 ```bash
 pip install ultralytics
 ```
 
-### 2. Run prediction on an image or video:
+### 2. Run instant test (uses bundled sample images)
 ```bash
-python3 test_model.py path/to/underwater_image.jpg
+python3 test_model.py
 ```
-or run directly with YOLO CLI:
+This tests the model on the bundled underwater images and saves bounding-box annotated results in `runs/detect/predict/`.
+
+### 3. Test your own image or video
 ```bash
-yolo predict model=best.pt source=path/to/image.jpg show=True
+python3 test_model.py path/to/your/image_or_video.mp4
 ```
 
-### 3. Run real-time on live camera / webcam:
+### 4. Test live on webcam / USB camera
 ```bash
 python3 test_model.py 0
 ```
-or:
+
+### 5. Alternatively, run directly with YOLO CLI:
 ```bash
+# Test sample image
+yolo predict model=best.pt source=samples/gate_sample.jpg show=True
+
+# Test live webcam
 yolo predict model=best.pt source=0 show=True
 ```

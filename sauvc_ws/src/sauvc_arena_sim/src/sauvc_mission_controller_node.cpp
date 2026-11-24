@@ -205,42 +205,60 @@ private:
     t.transform.rotation.w = q.w();
     tf_broadcaster_->sendTransform(t);
 
-    // Dynamic TF for the 3 arena flare balls
-    auto broadcastBallTF = [&](const std::string& child_id, bool is_picked, bool is_dropped,
+    // Dynamic TF and Gazebo entity state update for the 3 arena flare balls
+    auto updateBallPose = [&](const std::string& model_name, bool is_picked, bool is_dropped,
                               double drop_start_time, double flare_x, double flare_y,
                               double drum_x, double drum_y) 
     {
       (void)drop_start_time;
-      geometry_msgs::msg::TransformStamped tb;
-      tb.header.stamp = this->now();
-      tb.header.frame_id = "world";
-      tb.child_frame_id = child_id;
-      tb.transform.rotation.w = 1.0;
+      double bx, by, bz;
 
       if (!is_picked) {
         // Resting on top of the flare pole
-        tb.transform.translation.x = flare_x;
-        tb.transform.translation.y = flare_y;
-        tb.transform.translation.z = 0.84;
+        bx = flare_x;
+        by = flare_y;
+        bz = 0.84;
       } else if (!is_dropped) {
-        // Gripped tightly in robot claws: transforms 1-to-1 with vehicle motion
+        // Gripped tightly in robot claws: transforms 1-to-1 with vehicle motion in world frame
         tf2::Vector3 local_claw(0.44, 0.0, -0.05);
         tf2::Vector3 world_claw = tf2::Vector3(x_, y_, z_) + (R * local_claw);
-        tb.transform.translation.x = world_claw.x();
-        tb.transform.translation.y = world_claw.y();
-        tb.transform.translation.z = world_claw.z();
+        bx = world_claw.x();
+        by = world_claw.y();
+        bz = world_claw.z();
       } else {
         // Released above drum: ball floats gently at target drum hover height
-        tb.transform.translation.x = drum_x;
-        tb.transform.translation.y = drum_y;
-        tb.transform.translation.z = 0.70; // Floats stationary above the drum
+        bx = drum_x;
+        by = drum_y;
+        bz = 0.70;
       }
+
+      // 1. Broadcast TF for RViz / Robot state
+      geometry_msgs::msg::TransformStamped tb;
+      tb.header.stamp = this->now();
+      tb.header.frame_id = "world";
+      tb.child_frame_id = model_name;
+      tb.transform.rotation.w = 1.0;
+      tb.transform.translation.x = bx;
+      tb.transform.translation.y = by;
+      tb.transform.translation.z = bz;
       tf_broadcaster_->sendTransform(tb);
+
+      // 2. Update Gazebo physical entity pose so the ball moves visually in Gazebo
+      if (set_state_client_->service_is_ready()) {
+        auto ball_req = std::make_shared<gazebo_msgs::srv::SetEntityState::Request>();
+        ball_req->state.name = model_name;
+        ball_req->state.reference_frame = "world";
+        ball_req->state.pose.position.x = bx;
+        ball_req->state.pose.position.y = by;
+        ball_req->state.pose.position.z = bz;
+        ball_req->state.pose.orientation.w = 1.0;
+        set_state_client_->async_send_request(ball_req);
+      }
     };
 
-    broadcastBallTF("flare_blue_ball", ball1_picked_, ball1_dropped_, ball1_drop_start_time_, 11.5, 2.2, 23.0, 4.5);
-    broadcastBallTF("flare_red_ball", ball2_picked_, ball2_dropped_, ball2_drop_start_time_, 14.0, 3.5, 23.0, 1.5);
-    broadcastBallTF("flare_yellow_ball", ball3_picked_, ball3_dropped_, ball3_drop_start_time_, 13.0, -3.5, 23.0, -1.5);
+    updateBallPose("flare_blue_ball", ball1_picked_, ball1_dropped_, ball1_drop_start_time_, 11.5, 2.2, 23.0, 4.5);
+    updateBallPose("flare_red_ball", ball2_picked_, ball2_dropped_, ball2_drop_start_time_, 14.0, 3.5, 23.0, 1.5);
+    updateBallPose("flare_yellow_ball", ball3_picked_, ball3_dropped_, ball3_drop_start_time_, 13.0, -3.5, 23.0, -1.5);
 
     // 4. Determine Gripper Clamping State
     // Gripper is closed (angle = -0.32 rad left, +0.32 rad right) when clamping a ball

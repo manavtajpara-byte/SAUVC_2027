@@ -59,7 +59,15 @@ def generate_launch_description():
             output='screen'
         ),
 
-        # 5. Interactive Simulation Control Dashboard (Start, Stop, Reset & Manual Steering)
+        # 5. SAUVC YOLOv8 Vision Detection Node (Integrated with trained model)
+        Node(
+            package='sauvc_arena_sim',
+            executable='sauvc_vision_yolo_node.py',
+            name='sauvc_vision_yolo_node',
+            output='screen'
+        ),
+
+        # 6. Interactive Simulation Control Dashboard (Start, Stop, Reset & Manual Steering)
         Node(
             package='sauvc_arena_sim',
             executable='sim_control_panel.py',

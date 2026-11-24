@@ -55,11 +55,18 @@ public:
     down_img_pub_ = this->create_publisher<sensor_msgs::msg::Image>("/sauvc/down_camera/image_raw", 10);
     down_info_pub_ = this->create_publisher<sensor_msgs::msg::CameraInfo>("/sauvc/down_camera/camera_info", 10);
 
+    // Subscribe to YOLO Vision Detections for Closed-loop Visual Servoing
+    vision_sub_ = this->create_subscription<std_msgs::msg::String>(
+      "/sauvc/vision/detections", 10,
+      [this](const std_msgs::msg::String::SharedPtr msg) {
+        last_vision_detection_json_ = msg->data;
+      });
+
     // Simulation control subscriptions (Start, Stop/Pause, Reset, and Manual Teleop)
     cmd_pub_ = this->create_publisher<geometry_msgs::msg::Twist>("/sauvc/cmd_vel", 10);
     set_state_client_ = this->create_client<gazebo_msgs::srv::SetEntityState>("/sauvc/set_entity_state");
     cmd_sub_ = this->create_subscription<geometry_msgs::msg::Twist>(
-      "/sauvc/cmd_vel", 10, std::bind(&SauvcMissionControllerNode::cmdVelCallback, this, std::placeholders::_1));
+      "/sauvc/teleop_cmd_vel", 10, std::bind(&SauvcMissionControllerNode::cmdVelCallback, this, std::placeholders::_1));
 
     start_sub_ = this->create_subscription<std_msgs::msg::Bool>(
       "/sauvc/sim/start", 10, [this](const std_msgs::msg::Bool::SharedPtr msg) {
@@ -290,48 +297,48 @@ private:
     renderAndPublishCameraViews();
   }
 
-  void navigateTo(double target_x, double target_y, double target_z, double target_yaw, double speed = 0.35) {
+  void navigateTo(double target_x, double target_y, double target_z, double target_yaw, double speed = 0.55) {
     double dx = target_x - x_;
     double dy = target_y - y_;
     double dz = target_z - z_;
     double dist = std::sqrt(dx * dx + dy * dy);
 
-    double desired_yaw = (dist > 0.3) ? std::atan2(dy, dx) : target_yaw;
+    double desired_yaw = (dist > 0.25) ? std::atan2(dy, dx) : target_yaw;
     double dyaw = desired_yaw - yaw_;
     while (dyaw > M_PI) dyaw -= 2.0 * M_PI;
     while (dyaw < -M_PI) dyaw += 2.0 * M_PI;
 
-    // Angular rate control (reduced by 50% for smooth turning)
-    wz_ = 0.7 * dyaw;
-    if (wz_ > 0.45) wz_ = 0.45;
-    if (wz_ < -0.45) wz_ = -0.45;
+    // Responsive angular rate control for faster trajectory following
+    wz_ = 1.2 * dyaw;
+    if (wz_ > 0.85) wz_ = 0.85;
+    if (wz_ < -0.85) wz_ = -0.85;
 
-    // Linear surge control (reduced by 50%)
-    if (std::abs(dyaw) < 0.7) {
+    // Dynamic surge speed
+    if (std::abs(dyaw) < 0.5) {
       vx_ = speed;
     } else {
-      vx_ = speed * 0.25;
+      vx_ = speed * 0.45;
     }
 
-    // Depth heave control (reduced by 50%)
-    vz_ = 0.45 * dz;
-    if (vz_ > 0.225) vz_ = 0.225;
-    if (vz_ < -0.225) vz_ = -0.225;
+    // Depth heave control
+    vz_ = 0.85 * dz;
+    if (vz_ > 0.5) vz_ = 0.5;
+    if (vz_ < -0.5) vz_ = -0.5;
 
     // Pitch & roll leveling
-    wy_ = -0.8 * pitch_;
-    wx_ = -0.8 * roll_;
+    wy_ = -1.0 * pitch_;
+    wx_ = -1.0 * roll_;
     vy_ = 0.0;
   }
 
   void runMissionFSM(double dt) {
     (void)dt;
     switch (current_state_) {
-      // 1) Start from starting point and get down from surface (50% reduced heave: vz = -0.15)
+      // 1) Start from starting point and submerge
       case MissionState::STEP1_SUBMERGE:
-        status_text_ = "1) Starting Point: Submerging into pool (depth z -> 0.82m)";
+        status_text_ = "1) Starting Point: Fast submerge into pool (depth z -> 0.82m)";
         vx_ = 0.0; vy_ = 0.0; wz_ = 0.0;
-        vz_ = -0.15;
+        vz_ = -0.35;
         if (z_ <= 0.82) {
           vz_ = 0.0;
           current_state_ = MissionState::STEP2_AVOID_ORANGE_FLARE;
@@ -339,18 +346,15 @@ private:
         }
         break;
 
-      // 2) Pass through the gate (Orange Flare obstacle aligned with gate at x=6, y=-1; navigate around it then cross gate at x=16, y=-1)
+      // 2) Pass through the gate
       case MissionState::STEP2_AVOID_ORANGE_FLARE:
         status_text_ = "2) Navigation: Clearing Orange Flare obstacle (aligning towards Gate at y=-1.0m)";
         if (x_ < 5.0) {
-          // Approach towards gate line while staying clear of the orange flare obstacle
-          navigateTo(5.0, 0.0, 0.6, 0.0, 0.6);
+          navigateTo(5.0, 0.0, 0.6, 0.0, 0.95);
         } else if (x_ < 8.5) {
-          // Clear orange obstacle flare at (6.0, -1.0) by skirting around it to y=-0.1m
-          navigateTo(8.5, -0.1, 0.6, 0.0, 0.6);
+          navigateTo(8.5, -0.1, 0.6, 0.0, 0.95);
         } else {
-          // Line up directly with center of Navigation Gate (x=16.0m, y=-1.0m)
-          navigateTo(15.2, -1.0, 0.5, 0.0, 0.6);
+          navigateTo(15.2, -1.0, 0.5, 0.0, 0.95);
           if (x_ >= 14.8) {
             current_state_ = MissionState::STEP2_PASS_GATE;
             state_timer_ = 0.0;
@@ -360,7 +364,7 @@ private:
 
       case MissionState::STEP2_PASS_GATE:
         status_text_ = "2) Navigation: Passing through 150x100cm Navigation Gate (+15 Pts)";
-        navigateTo(17.5, -1.0, 0.5, 0.0, 0.6);
+        navigateTo(17.5, -1.0, 0.5, 0.0, 1.0);
         if (x_ >= 17.0) {
           score_ += 15;
           current_state_ = MissionState::STEP3_PICK_BALL_FLARE_1;
@@ -371,10 +375,10 @@ private:
       // 3) Pick a ball from anyone flare (Flare 1: BLUE FLARE at 11.5m, 2.2m)
       case MissionState::STEP3_PICK_BALL_FLARE_1:
         status_text_ = "3) Approaching BLUE FLARE (11.5m, 2.2m) -> Gripper locking onto Ball 1";
-        navigateTo(11.95, 2.2, 0.82, 3.14159, 0.6);
+        navigateTo(11.95, 2.2, 0.82, 3.14159, 0.95);
         if (std::sqrt(std::pow(x_ - 11.95, 2) + std::pow(y_ - 2.2, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
-          if (state_timer_ > 1.2) {
+          if (state_timer_ > 0.4) {
             ball1_picked_ = true;
             score_ += 20;
             current_state_ = MissionState::STEP4_DROP_BALL_DRUM_1;
@@ -385,17 +389,17 @@ private:
 
       // 4) Drop it in any drum (Drum 1: BLUE DRUM at 23.0m, 4.5m)
       case MissionState::STEP4_DROP_BALL_DRUM_1:
-        status_text_ = "4) Transporting Ball 1 in gripper -> Hovering over BLUE DRUM (23.0m, 4.5m)";
-        navigateTo(22.60, 4.5, 0.75, 0.0, 0.65);
+        status_text_ = "4) Fast Transport Ball 1 -> Hovering over BLUE DRUM (23.0m, 4.5m)";
+        navigateTo(22.60, 4.5, 0.75, 0.0, 1.05);
         if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - 4.5, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
           status_text_ = "4) Releasing Gripper -> Ball 1 floating over BLUE DRUM (+30 Pts)";
-          if (state_timer_ > 0.8 && !ball1_dropped_) {
+          if (state_timer_ > 0.3 && !ball1_dropped_) {
             ball1_dropped_ = true;
             ball1_drop_start_time_ = state_timer_;
             score_ += 30;
           }
-          if (state_timer_ > 2.0) {
+          if (state_timer_ > 0.6) {
             current_state_ = MissionState::STEP5_PICK_BALL_FLARE_2;
             state_timer_ = 0.0;
           }
@@ -405,10 +409,10 @@ private:
       // 5) Pick second ball from remaining flare (Flare 2: RED FLARE at 14.0m, 3.5m)
       case MissionState::STEP5_PICK_BALL_FLARE_2:
         status_text_ = "5) Approaching RED FLARE (14.0m, 3.5m) -> Gripper locking onto Ball 2";
-        navigateTo(14.45, 3.5, 0.82, 3.14159, 0.65);
+        navigateTo(14.45, 3.5, 0.82, 3.14159, 1.0);
         if (std::sqrt(std::pow(x_ - 14.45, 2) + std::pow(y_ - 3.5, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
-          if (state_timer_ > 1.2) {
+          if (state_timer_ > 0.4) {
             ball2_picked_ = true;
             score_ += 20;
             current_state_ = MissionState::STEP6_DROP_BALL_DRUM_2;
@@ -419,17 +423,17 @@ private:
 
       // 6) Drop it in any one remaining drum (Drum 2: RED PINGER DRUM at 23.0m, 1.5m)
       case MissionState::STEP6_DROP_BALL_DRUM_2:
-        status_text_ = "6) Transporting Ball 2 in gripper -> Hovering over RED PINGER DRUM (23.0m, 1.5m)";
-        navigateTo(22.60, 1.5, 0.75, 0.0, 0.65);
+        status_text_ = "6) Fast Transport Ball 2 -> Hovering over RED PINGER DRUM (23.0m, 1.5m)";
+        navigateTo(22.60, 1.5, 0.75, 0.0, 1.05);
         if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - 1.5, 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
           status_text_ = "6) Releasing Gripper -> Ball 2 floating over RED PINGER DRUM (+50 Pts)";
-          if (state_timer_ > 0.8 && !ball2_dropped_) {
+          if (state_timer_ > 0.3 && !ball2_dropped_) {
             ball2_dropped_ = true;
             ball2_drop_start_time_ = state_timer_;
             score_ += 50;
           }
-          if (state_timer_ > 2.0) {
+          if (state_timer_ > 0.6) {
             current_state_ = MissionState::STEP7_PICK_BALL_FLARE_3;
             state_timer_ = 0.0;
           }
@@ -439,10 +443,10 @@ private:
       // 7) Pick last ball from flare (Flare 3: YELLOW FLARE at 13.0m, -3.5m)
       case MissionState::STEP7_PICK_BALL_FLARE_3:
         status_text_ = "7) Approaching YELLOW FLARE (13.0m, -3.5m) -> Gripper locking onto Ball 3";
-        navigateTo(13.45, -3.5, 0.82, 3.14159, 0.65);
+        navigateTo(13.45, -3.5, 0.82, 3.14159, 1.0);
         if (std::sqrt(std::pow(x_ - 13.45, 2) + std::pow(y_ - (-3.5), 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
-          if (state_timer_ > 1.2) {
+          if (state_timer_ > 0.4) {
             ball3_picked_ = true;
             score_ += 20;
             current_state_ = MissionState::STEP8_DROP_BALL_DRUM_3;
@@ -453,28 +457,28 @@ private:
 
       // 8) Drop it any one remaining drum (Drum 3: REMAINING RED DRUM at 23.0m, -1.5m)
       case MissionState::STEP8_DROP_BALL_DRUM_3:
-        status_text_ = "8) Transporting Ball 3 in gripper -> Hovering over RED DRUM (23.0m, -1.5m)";
-        navigateTo(22.60, -1.5, 0.75, 0.0, 0.65);
+        status_text_ = "8) Fast Transport Ball 3 -> Hovering over RED DRUM (23.0m, -1.5m)";
+        navigateTo(22.60, -1.5, 0.75, 0.0, 1.05);
         if (std::sqrt(std::pow(x_ - 22.60, 2) + std::pow(y_ - (-1.5), 2)) < 0.35) {
           vx_ = 0.0; vy_ = 0.0; vz_ = 0.0; wz_ = 0.0;
           status_text_ = "8) Releasing Gripper -> Ball 3 floating over RED DRUM (+10 Pts)";
-          if (state_timer_ > 0.8 && !ball3_dropped_) {
+          if (state_timer_ > 0.3 && !ball3_dropped_) {
             ball3_dropped_ = true;
             ball3_drop_start_time_ = state_timer_;
             score_ += 10;
           }
-          if (state_timer_ > 2.0) {
+          if (state_timer_ > 0.6) {
             current_state_ = MissionState::STEP9_SURFACE_FINISH;
             state_timer_ = 0.0;
           }
         }
         break;
 
-      // 9) Come towards to surface (ascent speed reduced by 50%: vz = 0.175)
+      // 9) Come towards to surface
       case MissionState::STEP9_SURFACE_FINISH:
-        status_text_ = "9) Mission Complete: Controlled Ascent towards Surface (z -> 1.85m)";
+        status_text_ = "9) Mission Complete: Rapid Ascent towards Surface (z -> 1.85m)";
         vx_ = 0.0; vy_ = 0.0; wz_ = 0.0;
-        vz_ = 0.175;
+        vz_ = 0.40;
         if (z_ >= 1.85) {
           vz_ = 0.0;
           status_text_ = "SUCCESS: ALL 3 FLARE BALLS RETRIEVED & DROPPED! TOTAL SCORE: " + std::to_string(score_) + " PTS";
@@ -850,12 +854,15 @@ private:
   rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr down_info_pub_;
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
   rclcpp::Publisher<gazebo_msgs::msg::EntityState>::SharedPtr gazebo_state_pub_;
+  rclcpp::Client<gazebo_msgs::srv::SetEntityState>::SharedPtr set_state_client_;
 
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr start_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stop_sub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr reset_sub_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr control_mode_sub_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr vision_sub_;
+  std::string last_vision_detection_json_;
 
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::TimerBase::SharedPtr timer_;

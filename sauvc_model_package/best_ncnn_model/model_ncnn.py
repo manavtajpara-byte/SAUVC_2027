@@ -8,8 +8,8 @@ def test_inference():
     out = []
 
     with ncnn.Net() as net:
-        net.load_param("/home/manav/Desktop/SAUVC/sauvc_model_package/best_ncnn_model/model.ncnn.param")
-        net.load_model("/home/manav/Desktop/SAUVC/sauvc_model_package/best_ncnn_model/model.ncnn.bin")
+        net.load_param("/home/manav/Desktop/SAUVC/runs/train/sauvc2027_pi5_320/weights/best_ncnn_model/model.ncnn.param")
+        net.load_model("/home/manav/Desktop/SAUVC/runs/train/sauvc2027_pi5_320/weights/best_ncnn_model/model.ncnn.bin")
 
         with net.create_extractor() as ex:
             ex.input("in0", ncnn.Mat(in0.squeeze(0).numpy()).clone())

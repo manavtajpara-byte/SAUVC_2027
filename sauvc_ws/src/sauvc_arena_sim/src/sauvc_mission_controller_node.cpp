@@ -52,11 +52,17 @@ public:
     status_pub_ = this->create_publisher<std_msgs::msg::String>("/sauvc/mission_status", 10);
     joint_state_pub_ = this->create_publisher<sensor_msgs::msg::JointState>("/joint_states", 10);
 
-    // Camera Image & Info Publishers for Front and Downward Underwater Cameras
-    front_img_pub_ = this->create_publisher<sensor_msgs::msg::Image>("/sauvc/front_camera/image_raw", 10);
-    front_info_pub_ = this->create_publisher<sensor_msgs::msg::CameraInfo>("/sauvc/front_camera/camera_info", 10);
-    down_img_pub_ = this->create_publisher<sensor_msgs::msg::Image>("/sauvc/down_camera/image_raw", 10);
-    down_info_pub_ = this->create_publisher<sensor_msgs::msg::CameraInfo>("/sauvc/down_camera/camera_info", 10);
+    // Disable synthetic 2D cameras when Gazebo's 3D camera sensors are active
+    this->declare_parameter<bool>("publish_synthetic_cameras", true);
+    publish_synthetic_cameras_ = this->get_parameter("publish_synthetic_cameras").as_bool();
+
+    if (publish_synthetic_cameras_) {
+      // Camera Image & Info Publishers for Front and Downward Underwater Cameras (RViz mode)
+      front_img_pub_ = this->create_publisher<sensor_msgs::msg::Image>("/sauvc/front_camera/image_raw", 10);
+      front_info_pub_ = this->create_publisher<sensor_msgs::msg::CameraInfo>("/sauvc/front_camera/camera_info", 10);
+      down_img_pub_ = this->create_publisher<sensor_msgs::msg::Image>("/sauvc/down_camera/image_raw", 10);
+      down_info_pub_ = this->create_publisher<sensor_msgs::msg::CameraInfo>("/sauvc/down_camera/camera_info", 10);
+    }
 
     // Subscribe to YOLO Vision Detections for Closed-loop Visual Servoing
     vision_sub_ = this->create_subscription<std_msgs::msg::String>(
@@ -164,7 +170,9 @@ private:
     if (!is_running_) {
       // Simulation paused: publish static state and camera views without movement
       publishMissionDisplays();
-      renderAndPublishCameraViews();
+      if (publish_synthetic_cameras_) {
+        renderAndPublishCameraViews();
+      }
       return;
     }
 
@@ -330,8 +338,10 @@ private:
     // 5. Publish dynamic 3D elements (scoreboard, labels)
     publishMissionDisplays();
 
-    // 6. Render and publish Front and Downward underwater camera feeds
-    renderAndPublishCameraViews();
+    // 6. Render and publish Front and Downward underwater camera feeds (RViz mode only)
+    if (publish_synthetic_cameras_) {
+      renderAndPublishCameraViews();
+    }
   }
 
   void navigateTo(double target_x, double target_y, double target_z, double target_yaw, double speed = 0.55) {
@@ -895,6 +905,7 @@ private:
   double ball3_drop_start_time_ = 0.0;
 
   double gripper_jaw_pos_ = 0.28;
+  bool publish_synthetic_cameras_ = true;
 
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;

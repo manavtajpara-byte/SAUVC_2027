@@ -73,5 +73,13 @@ def generate_launch_description():
             executable='sim_control_panel.py',
             name='sim_control_panel',
             output='screen'
+        ),
+
+        # 7. SAUVC Autonomous Mission Full-Arena Video Recorder
+        Node(
+            package='sauvc_arena_sim',
+            executable='sauvc_mission_recorder.py',
+            name='sauvc_mission_recorder',
+            output='screen'
         )
     ])

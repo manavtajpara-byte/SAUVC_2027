@@ -6,6 +6,14 @@
       <real_time_factor>1.0</real_time_factor>
     </physics>
 
+    <!-- GUI Camera Position to cover the whole arena at all times -->
+    <gui fullscreen='0'>
+      <camera name='user_camera'>
+        <pose>12.5 -17.0 15.0 0.0 0.68 1.5707963</pose>
+        <view_controller>orbit</view_controller>
+      </camera>
+    </gui>
+
     <!-- Sun Light -->
     <include>
       <uri>model://sun</uri>
@@ -284,6 +292,39 @@
           <geometry><cylinder><radius>0.30</radius><length>0.30</length></cylinder></geometry>
           <material><ambient>0.85 0.1 0.1 1.0</ambient><diffuse>0.85 0.1 0.1 1.0</diffuse></material>
         </visual>
+      </link>
+    </model>
+
+    <!-- Global Overhead High-Definition Arena Surveillance Camera -->
+    <!-- Covers the full 25m x 16m pool arena at all times -->
+    <model name="arena_overhead_camera">
+      <static>true</static>
+      <pose>12.5 -16.5 14.5 0 0.65 1.5707963</pose>
+      <link name="link">
+        <sensor name="overhead_camera_sensor" type="camera">
+          <update_rate>30.0</update_rate>
+          <camera name="overhead">
+            <horizontal_fov>1.45</horizontal_fov>
+            <image>
+              <width>1280</width>
+              <height>720</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.1</near>
+              <far>100</far>
+            </clip>
+          </camera>
+          <plugin name="camera_controller" filename="libgazebo_ros_camera.so">
+            <ros>
+              <namespace>/sauvc</namespace>
+              <remapping>image_raw:=arena_overhead/image_raw</remapping>
+              <remapping>camera_info:=arena_overhead/camera_info</remapping>
+            </ros>
+            <camera_name>arena_overhead</camera_name>
+            <frame_name>overhead_camera_link</frame_name>
+          </plugin>
+        </sensor>
       </link>
     </model>
 

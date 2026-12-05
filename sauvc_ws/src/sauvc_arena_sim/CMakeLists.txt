@@ -48,6 +48,7 @@ install(PROGRAMS
   scripts/sim_control_panel.py
   scripts/auto_train_evaluator.py
   scripts/sauvc_vision_yolo_node.py
+  scripts/sauvc_mission_recorder.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

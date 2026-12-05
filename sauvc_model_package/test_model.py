@@ -34,7 +34,18 @@ else:
     source = sample_dir if os.path.exists(sample_dir) else 0
 
 print(f"[+] Running inference on source: {source}")
-results = model.predict(source=source, conf=0.5, save=True, show=False)
+is_live = isinstance(source, int)
+results = model.predict(source=source, conf=0.30, save=True, show=is_live, stream=True)
 
-print("\n[✓] Inference complete!")
+total_frames = 0
+detected_frames = 0
+for r in results:
+    total_frames += 1
+    dets = [f"{model.names[int(b.cls[0])]} ({float(b.conf[0]):.2f})" for b in r.boxes]
+    if dets:
+        detected_frames += 1
+    if not is_live:
+        print(f"  - {os.path.basename(r.path)}: {dets if dets else 'No objects detected'}")
+
+print(f"\n[✓] Inference complete! Objects detected in {detected_frames}/{total_frames} frame(s).")
 print("[+] Annotated images saved inside: runs/detect/predict/")
